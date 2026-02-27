@@ -1,35 +1,164 @@
-import { useState } from 'react'
-import reactLogo from './assets/react.svg'
-import viteLogo from '/vite.svg'
-import './App.css'
+import { useEffect, useRef, useState } from "react";
 
-function App() {
-  const [count, setCount] = useState(0)
+type Message = {
+  _id: string;
+  room: string;
+  name: string;
+  message: string;
+  createdAt: string;
+};
+
+let socket: WebSocket | null = null;
+
+export default function App() {
+  const [name, setName] = useState("");
+  const [room, setRoom] = useState("");
+  const [joined, setJoined] = useState(false);
+  const [messages, setMessages] = useState<Message[]>([]);
+  const [input, setInput] = useState("");
+
+  const chatRef = useRef<HTMLDivElement>(null);
+
+  // Join room
+  const handleJoin = () => {
+    socket = new WebSocket("ws://localhost:8080");
+
+    socket.onopen = () => {
+      socket?.send(
+        JSON.stringify({
+          type: "join",
+          name,
+          room,
+        })
+      );
+    };
+
+    socket.onmessage = (event) => {
+      const data = JSON.parse(event.data);
+
+      if (data.type === "history") {
+        setMessages(data.messages);
+      }
+
+      if (data.type === "message") {
+        setMessages((prev) => [...prev, data.message]);
+      }
+
+      if (data.type === "olderMessages") {
+        setMessages((prev) => [...data.messages, ...prev]);
+      }
+    };
+
+    setJoined(true);
+  };
+
+  // Send message
+  const sendMessage = () => {
+    if (!input.trim()) return;
+
+    socket?.send(
+      JSON.stringify({
+        type: "message",
+        message: input,
+      })
+    );
+
+    setInput("");
+  };
+
+  // Infinite scroll (load older)
+  const handleScroll = () => {
+    if (!chatRef.current) return;
+
+    if (chatRef.current.scrollTop === 0 && messages.length > 0) {
+      socket?.send(
+        JSON.stringify({
+          type: "loadMore",
+          before: messages[0].createdAt,
+        })
+      );
+    }
+  };
+
+  // Auto scroll to bottom on new message
+  useEffect(() => {
+    if (!chatRef.current) return;
+    chatRef.current.scrollTop = chatRef.current.scrollHeight;
+  }, [messages.length]);
+
+  if (!joined) {
+    return (
+      <div className="h-screen flex items-center justify-center bg-gray-100">
+        <div className="bg-white p-6 rounded-xl shadow-md w-80 space-y-4">
+          <h1 className="text-xl font-semibold text-center">Join Chat</h1>
+
+          <input
+            placeholder="Your Name"
+            className="w-full border p-2 rounded"
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+
+          <input
+            placeholder="Room"
+            className="w-full border p-2 rounded"
+            value={room}
+            onChange={(e) => setRoom(e.target.value)}
+          />
+
+          <button
+            onClick={handleJoin}
+            className="w-full bg-blue-500 text-white p-2 rounded hover:bg-blue-600"
+          >
+            Join
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   return (
-    <>
-      <div>
-        <a href="https://vite.dev" target="_blank">
-          <img src={viteLogo} className="logo" alt="Vite logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    <div className="h-screen flex flex-col bg-gray-100">
+      <div className="bg-white shadow p-4 font-semibold">
+        Room: {room}
       </div>
-      <h1>Vite + React</h1>
-      <div className="card">
-        <button onClick={() => setCount((count) => count + 1)}>
-          count is {count}
-        </button>
-        <p>
-          Edit <code>src/App.tsx</code> and save to test HMR
-        </p>
-      </div>
-      <p className="read-the-docs">
-        Click on the Vite and React logos to learn more
-      </p>
-    </>
-  )
-}
 
-export default App
+      <div
+        ref={chatRef}
+        onScroll={handleScroll}
+        className="flex-1 overflow-y-auto p-4 space-y-2"
+      >
+        {messages.map((msg) => (
+          <div
+            key={msg._id}
+            className={`p-2 rounded max-w-xs ${msg.name === name
+                ? "bg-blue-500 text-white ml-auto"
+                : "bg-white"
+              }`}
+          >
+            <div className="text-xs font-semibold">
+              {msg.name}
+            </div>
+            <div>{msg.message}</div>
+          </div>
+        ))}
+      </div>
+
+      <div className="p-4 bg-white flex gap-2">
+        <input
+          className="flex-1 border p-2 rounded"
+          placeholder="Type message..."
+          value={input}
+          onChange={(e) => setInput(e.target.value)}
+          onKeyDown={(e) => e.key === "Enter" && sendMessage()}
+        />
+        <button
+          onClick={sendMessage}
+          className="bg-blue-500 text-white px-4 rounded hover:bg-blue-600"
+        >
+          Send
+        </button>
+      </div>
+    </div>
+  );
+}
