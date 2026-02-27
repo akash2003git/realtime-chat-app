@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Routes, Route, useNavigate, useParams } from "react-router-dom";
 
 type Message = {
   _id: string;
@@ -10,17 +11,74 @@ type Message = {
 
 let socket: WebSocket | null = null;
 
-export default function App() {
+/* =========================
+   JOIN PAGE
+========================= */
+
+function JoinPage() {
   const [name, setName] = useState("");
   const [room, setRoom] = useState("");
-  const [joined, setJoined] = useState(false);
+  const navigate = useNavigate();
+
+  const handleJoin = () => {
+    if (!name.trim() || !room.trim()) return;
+
+    navigate(`/chat/${room}`, {
+      state: { name }
+    });
+  };
+
+  return (
+    <div className="h-screen flex items-center justify-center bg-gray-100">
+      <div className="bg-white p-6 rounded-xl shadow-md w-80 space-y-4">
+        <h1 className="text-xl font-semibold text-center">Join Chat</h1>
+
+        <input
+          placeholder="Your Name"
+          className="w-full border p-2 rounded"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+        />
+
+        <input
+          placeholder="Room"
+          className="w-full border p-2 rounded"
+          value={room}
+          onChange={(e) => setRoom(e.target.value)}
+        />
+
+        <button
+          onClick={handleJoin}
+          className="w-full bg-blue-500 text-white p-2 rounded hover:bg-blue-600"
+        >
+          Join
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* =========================
+   CHAT PAGE
+========================= */
+
+function ChatPage() {
+  const { room } = useParams();
+  const navigate = useNavigate();
+
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
-
   const chatRef = useRef<HTMLDivElement>(null);
 
-  // Join room
-  const handleJoin = () => {
+  const name = (history.state?.usr?.name) || "";
+
+  // Connect WebSocket
+  useEffect(() => {
+    if (!room || !name) {
+      navigate("/");
+      return;
+    }
+
     socket = new WebSocket("ws://localhost:8080");
 
     socket.onopen = () => {
@@ -49,8 +107,10 @@ export default function App() {
       }
     };
 
-    setJoined(true);
-  };
+    return () => {
+      socket?.close();
+    };
+  }, [room, name, navigate]);
 
   // Send message
   const sendMessage = () => {
@@ -66,7 +126,7 @@ export default function App() {
     setInput("");
   };
 
-  // Infinite scroll (load older)
+  // Infinite scroll
   const handleScroll = () => {
     if (!chatRef.current) return;
 
@@ -80,47 +140,22 @@ export default function App() {
     }
   };
 
-  // Auto scroll to bottom on new message
+  // Auto scroll to bottom
   useEffect(() => {
     if (!chatRef.current) return;
     chatRef.current.scrollTop = chatRef.current.scrollHeight;
   }, [messages.length]);
 
-  if (!joined) {
-    return (
-      <div className="h-screen flex items-center justify-center bg-gray-100">
-        <div className="bg-white p-6 rounded-xl shadow-md w-80 space-y-4">
-          <h1 className="text-xl font-semibold text-center">Join Chat</h1>
-
-          <input
-            placeholder="Your Name"
-            className="w-full border p-2 rounded"
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-          />
-
-          <input
-            placeholder="Room"
-            className="w-full border p-2 rounded"
-            value={room}
-            onChange={(e) => setRoom(e.target.value)}
-          />
-
-          <button
-            onClick={handleJoin}
-            className="w-full bg-blue-500 text-white p-2 rounded hover:bg-blue-600"
-          >
-            Join
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="h-screen flex flex-col bg-gray-100">
-      <div className="bg-white shadow p-4 font-semibold">
-        Room: {room}
+      <div className="bg-white shadow p-4 flex justify-between">
+        <span className="font-semibold">Room: {room}</span>
+        <button
+          onClick={() => navigate("/")}
+          className="text-sm text-blue-500 hover:underline"
+        >
+          Leave Room
+        </button>
       </div>
 
       <div
@@ -136,9 +171,7 @@ export default function App() {
                 : "bg-white"
               }`}
           >
-            <div className="text-xs font-semibold">
-              {msg.name}
-            </div>
+            <div className="text-xs font-semibold">{msg.name}</div>
             <div>{msg.message}</div>
           </div>
         ))}
@@ -160,5 +193,18 @@ export default function App() {
         </button>
       </div>
     </div>
+  );
+}
+
+/* =========================
+   ROUTES
+========================= */
+
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/" element={<JoinPage />} />
+      <Route path="/chat/:room" element={<ChatPage />} />
+    </Routes>
   );
 }
