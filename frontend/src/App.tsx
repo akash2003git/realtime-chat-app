@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useLayoutEffect } from "react";
 import { Routes, Route, useNavigate, useParams } from "react-router-dom";
 
 type Message = {
@@ -69,6 +69,10 @@ function ChatPage() {
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
   const chatRef = useRef<HTMLDivElement>(null);
+  const previousScrollHeightRef = useRef<number | null>(null);
+  const loadingOlderRef = useRef(false);
+  const previousMessageCountRef = useRef(0);
+  const [isLoadingOlder, setIsLoadingOlder] = useState(false);
 
   const name = (history.state?.usr?.name) || "";
 
@@ -103,7 +107,11 @@ function ChatPage() {
       }
 
       if (data.type === "olderMessages") {
+        // Capture scroll height BEFORE adding messages
+        previousScrollHeightRef.current = chatRef.current?.scrollHeight || 0;
+        loadingOlderRef.current = true; // Set this right before state update
         setMessages((prev) => [...data.messages, ...prev]);
+        setIsLoadingOlder(false);
       }
     };
 
@@ -126,25 +134,48 @@ function ChatPage() {
     setInput("");
   };
 
-  // Infinite scroll
+  // Infinite Scroll 
   const handleScroll = () => {
     if (!chatRef.current) return;
 
     if (chatRef.current.scrollTop === 0 && messages.length > 0) {
-      socket?.send(
-        JSON.stringify({
-          type: "loadMore",
-          before: messages[0].createdAt,
-        })
-      );
+      if (loadingOlderRef.current || isLoadingOlder) return;
+
+      setIsLoadingOlder(true); // Show spinner
+      loadingOlderRef.current = true;
+      previousScrollHeightRef.current = chatRef.current.scrollHeight;
+
+      socket?.send(JSON.stringify({
+        type: "loadMore",
+        before: messages[0].createdAt,
+      }));
     }
   };
 
-  // Auto scroll to bottom
-  useEffect(() => {
-    if (!chatRef.current) return;
-    chatRef.current.scrollTop = chatRef.current.scrollHeight;
-  }, [messages.length]);
+  useLayoutEffect(() => {
+    const container = chatRef.current;
+    if (!container) return;
+
+    const currentCount = messages.length;
+    const prevCount = previousMessageCountRef.current;
+
+    // CASE 1: Loading older messages (Prepending)
+    if (loadingOlderRef.current && previousScrollHeightRef.current !== null) {
+      const heightDifference = container.scrollHeight - previousScrollHeightRef.current;
+      container.scrollTop = heightDifference;
+
+      // Reset flags after adjustment
+      loadingOlderRef.current = false;
+      previousScrollHeightRef.current = null;
+    }
+    // CASE 2: New message received (Appending)
+    else if (currentCount > prevCount) {
+      // Only scroll to bottom if we aren't currently loading history
+      container.scrollTop = container.scrollHeight;
+    }
+
+    previousMessageCountRef.current = currentCount;
+  }, [messages]);
 
   return (
     <div className="h-screen flex flex-col bg-gray-100">
@@ -163,12 +194,22 @@ function ChatPage() {
         onScroll={handleScroll}
         className="flex-1 overflow-y-auto p-4 space-y-2"
       >
+        {isLoadingOlder && (
+          <div className="flex flex-col items-center justify-center py-4">
+            {/* The actual spinning ring */}
+            <div className="animate-spin rounded-full h-8 w-8 border-4 border-gray-300 border-t-blue-500"></div>
+
+            {/* Static text (not spinning) */}
+            <span className="mt-2 text-sm text-gray-500 font-medium">Loading history...</span>
+          </div>
+        )}
+
         {messages.map((msg) => (
           <div
             key={msg._id}
             className={`p-2 rounded max-w-xs ${msg.name === name
-                ? "bg-blue-500 text-white ml-auto"
-                : "bg-white"
+              ? "bg-blue-500 text-white ml-auto"
+              : "bg-white"
               }`}
           >
             <div className="text-xs font-semibold">{msg.name}</div>
